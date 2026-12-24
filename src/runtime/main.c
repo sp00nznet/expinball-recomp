@@ -135,21 +135,37 @@ static char mailbox[MAX_PATH];
 
 #define G32(va) (*(int32_t*)dos32_mem(va))
 
-/* --watch FILE: a line per retrace while a table is up: seconds, the table's row at the top of the screen,
+/* The work of a frame, for --watch: the time between an event taken from MAIN's queue (three a
+ * retrace) and the next look at the queue, less its waits for the retrace. */
+static double work_ms, busy_since;
+void xp_wait(void (*lifted)(void)) {
+    double t = now_s();
+    lifted();
+    if (busy_since) busy_since += now_s() - t;
+}
+void xp_event(void (*lifted)(void)) {
+    if (busy_since) work_ms += (now_s() - busy_since) * 1000;
+    lifted();
+    busy_since = g_eax ? now_s() : 0;
+}
+
+/* --watch FILE: a line per retrace while a table is up: seconds, the last frame's work in ms, the table's row at the top of the screen,
  * player, ball number, the player's score in thousands, then x y vx vy of each ball. */
 static FILE* watching;
 static void watch(void) {
     if (!watching) return;
     if (!G32(0x435F1C)) return;
     int p = G32(0x436B24), pl = p >= 0 && p < 4 ? G32(0x436A6C + 12 * p) : 0;
-    fprintf(watching, "%.4f %d %d %d %d", now_s(), G32(0x438844), p, G32(0x436B38), pl);
+    fprintf(watching, "%.4f %.2f %d %d %d %d", now_s(), work_ms, G32(0x438844), p, G32(0x436B38), pl);
+    work_ms = 0;
     for (uint32_t b = G32(0x435F1C); b && G32(b + 0xCC); b = G32(b + 0xCC))
         fprintf(watching, "  %X %X %X %X", G32(b), G32(b + 4), G32(b + 8), G32(b + 12));
     fputc('\n', watching);
 }
 
 /* --auto: a player that watches the ball. It holds Down when a ball lies still in the plunger's lane,
- * and works a flipper (Shift, left or right) when a ball comes down on the outer part of its blade.
+ * works a flipper (Shift, left or right) when a ball comes down on the outer part of its blade,
+ * types ACE at the end of a game, and begins another.
  * Flippers: 0x436124 (their count at 0x436128), 218h bytes each: side at +8, how far up at +0Ch,
  * the rectangle last drawn at +1Ch. Balls: x and y in 16.16 table pixels. */
 static int autoplay;
@@ -164,6 +180,16 @@ static void play(void) {
     if (!autoplay || !G32(0x435F1C)) return;
     if (table != (uint32_t)G32(0x436124)) { table = G32(0x436124); memset(f, 0, sizeof f); }
     if (!table || n < 1 || n > MAXF) return;
+    /* The game over: a name for the high scores if it asks, and later Down, which begins another. */
+    static const struct { double at; int key; } over[] = { {12,0x1E}, {13,0x2E}, {14,0x12}, {15,0x1C}, {35,0xE050} };
+    static double over_at; static int typed;
+    if (G32(0x436B24) < G32(0x4348C4)) over_at = t, typed = 0;
+    else if (typed / 2 < 5 && t > over_at + over[typed / 2].at + typed % 2 * 0.2) {
+        dos32_key(over[typed / 2].key, !(typed & 1));
+        if (!typed) printf("[auto] %.1fs game over\n", t);
+        typed++;
+    }
+    if (G32(0x4348D8)) return;              /* the game's own demo */
     for (int i = 0; i < n; i++) {
         uint32_t p = table + 0x218 * i;
         if (f[i].known || G32(p + 12) || !G32(p + 0x24)) continue;
@@ -285,7 +311,13 @@ static void script_step(void) {
 
 static DWORD WINAPI script_thread(LPVOID p) {
     (void)p;
-    for (;;) { script_step(); Sleep(5); }
+    for (;;) {
+        script_step();
+        double t = now_s();
+        Sleep(5);
+        /* This thread shares nothing with the game while it sleeps: the machine stood still, not the game. */
+        if (now_s() - t > 0.25) printf("[host] %.3fs the machine stalled for %.2f s\n", t, now_s() - t);
+    }
 }
 
 static int parse_due(const char* s, due_t* d, int n, int max) {
@@ -315,15 +347,17 @@ static int xp_frame(present_frame* f) {
     LeaveCriticalSection(&pic_lock);
     memset(f, 0, sizeof *f);
     f->px = shown; f->w = w; f->h = h; f->bpp = 32;
-    f->aspect_w = 4; f->aspect_h = 3;    /* 224 lines or 240, the monitor shows them as a full screen */
+    f->aspect_w = 4; f->aspect_h = 3;    /* 320x400: the monitor shows it as a full screen */
     return 1;
 }
 
-/* The game's own keys: the arrows, Ctrl (jump), Shift (whip), Space or Enter or Alt (shoot; all of them choose in the menus), Tab (the other weapon). */
+/* The game's own keys: a Shift, Ctrl, Alt or arrow on its side works a flipper, Down pulls the plunger,
+ * Space nudges the table up and Z and / to the sides, P pauses, Enter chooses in the menus. */
 #define PAD_KEYS "; Extreme Pinball's Xbox controller (pcrecomp's mapper): each input presses a key.\r\n" \
     "stick_up = UPARROW\r\nstick_down = DOWNARROW\r\nstick_left = LEFTARROW\r\nstick_right = RIGHTARROW\r\n" \
     "dpad_up = UPARROW\r\ndpad_down = DOWNARROW\r\ndpad_left = LEFTARROW\r\ndpad_right = RIGHTARROW\r\n" \
-    "a = CTRL\r\nb = SHIFT\r\nx = SPACE\r\ny = TAB\r\nrt = SPACE\r\nstart = P\r\nback = ESCAPE\r\n"
+    "lt = LEFTARROW\r\nlb = LEFTARROW\r\nrt = RIGHTARROW\r\nrb = RIGHTARROW\r\n" \
+    "a = ENTER\r\nx = Z\r\ny = SPACE\r\nb = /\r\nstart = P\r\nback = ESCAPE\r\n"
 
 present_hooks present_title = {
     .name = "Extreme Pinball",
@@ -410,7 +444,7 @@ int main(int argc, char** argv) {
         else if (!strcmp(argv[i], "--log")) cfg.log = 1;
         else if (!strcmp(argv[i], "--mute")) mute = 1;
         else if (!strcmp(argv[i], "--auto")) autoplay = 1;
-        else if (!strcmp(argv[i], "--watch") && i + 1 < argc) watching = fopen(argv[++i], "w");
+        else if (!strcmp(argv[i], "--watch") && i + 1 < argc) watching = fopen(argv[++i], "w"); if (watching) setvbuf(watching, NULL, _IOFBF, 16 << 20);   /* the disk must not hold up the game */
         else if (!strcmp(argv[i], "--wav") && i + 1 < argc) wav = argv[++i];
         else if (!strcmp(argv[i], "--game") && i + 1 < argc) game = argv[++i];
         else if (!strcmp(argv[i], "--data") && i + 1 < argc) data = argv[++i];

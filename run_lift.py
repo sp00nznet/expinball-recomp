@@ -66,6 +66,9 @@ OVERRIDES = {
     0x413D90: 'xp_overlay_load',    # loads TABLE_x.O32
     0x40A940: 'xp_malloc',          # MYMalloc_
     0x40A980: 'xp_free',            # MYFree_
+    0x405A2C: 'xp_event',           # takes the next event, or none
+    0x40B0B8: 'xp_wait',            # its waits for the beam, timed
+    0x40B0CA: 'xp_wait',            # and for the retrace
 }
 
 

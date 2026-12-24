@@ -14,6 +14,7 @@ are Epic Pinball's (tools/lift.py there), which has the same drivers.
     py -3 tools/lift16bit.py [--game game]
 """
 import filecmp
+import hashlib
 import json
 import re
 import shutil
@@ -27,12 +28,14 @@ GEN = os.path.join(ROOT, 'src', 'recomp', 'gen')
 
 # name -> file, and the segment of its first byte.
 IMAGES = {'xt': 'EXTREME.EXE', 'mlpr': 'MDRV000R.MUS', 'sb': 'MDRV004R.MUS'}
+SHA1 = {'xt': '806c7924bdd61914fd12f8a8ace455dc0f56991c', 'mlpr': 'd04198da165e32b075762bf3bf0525d32416e82e',
+        'sb': 'fbd67e1622c162c64cfe8b5aecf3af32947c620e'}
 LAYOUT = {'xt': 0x0811, 'mlpr': 0x22CE, 'sb': 0x2069}
 
 # Entries nothing static points at, as (segment in the image, offset): what the host reported.
 FORCED = {'xt': [(0, 0x44), (0, 0x4FFD), (0, 0x501B), (0, 0x2FD8), (0, 0x2FD9), (0, 0x27DD),
-                  (0, 0x3895), (0, 0x5B62), (0, 0x6918), (0, 0x74BD)],        # the MASI interrupt's handler
-          'mlpr': [], 
+                 (0, 0x37CD)],             # the MASI interrupt's handler, then functions of the C library
+          'mlpr': [],
           'sb': [(0, 0x260A),              # the card's interrupt, then the mixing routines per format (table at 2217h)
                  (0, 0xCB0), (0, 0xD07), (0, 0xF04)]}
 
@@ -72,6 +75,8 @@ class Image:
 
     def __init__(self, name, path):
         raw = open(path, 'rb').read()
+        if hashlib.sha1(raw).hexdigest() != SHA1[name]:
+            sys.exit('lift16bit: %s is not the one this lift knows (%s)' % (path, SHA1[name]))
         self.name, self.raw = name, raw
         if raw[:2] == b'MZ':
             h = struct.unpack_from('<14H', raw, 0)
