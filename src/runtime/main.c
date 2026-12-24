@@ -210,6 +210,14 @@ static void play(void) {
             if (y + vy / 65536.0 * 4 > top && y < f[i].y1 + 8) want[f[i].side] = 1;
         }
     }
+    static double empty_at;
+    if (G32(G32(0x435F1C) + 0xCC) || G32(0x436B24) >= G32(0x4348C4)) empty_at = t;
+    else if (t > empty_at + 40) {                  /* the next ball should be here by now */
+        printf("[auto] %.1fs no ball for 40 s\n", t);
+        FILE* d = fopen("stuck.bin", "wb");                         /* 0x400000 up to the end of the heap */
+        if (d) { fwrite(dos32_mem(0x400000), 1, 0xF00000, d); fclose(d); }
+        empty_at = 1e9;
+    }
     for (int s = 0; s < 2; s++) {
         if (want[s] && !up[s] ) { dos32_key(key[s], 1); up[s] = t; }
         else if (up[s] && t > up[s] + 0.2) { dos32_key(key[s], 0); if (t > up[s] + 0.3) up[s] = 0; }
@@ -444,7 +452,10 @@ int main(int argc, char** argv) {
         else if (!strcmp(argv[i], "--log")) cfg.log = 1;
         else if (!strcmp(argv[i], "--mute")) mute = 1;
         else if (!strcmp(argv[i], "--auto")) autoplay = 1;
-        else if (!strcmp(argv[i], "--watch") && i + 1 < argc) watching = fopen(argv[++i], "w"); if (watching) setvbuf(watching, NULL, _IOFBF, 16 << 20);   /* the disk must not hold up the game */
+        else if (!strcmp(argv[i], "--watch") && i + 1 < argc) {
+            watching = fopen(argv[++i], "w");
+            if (watching) setvbuf(watching, NULL, _IOFBF, 16 << 20);   /* the disk must not hold up the game */
+        }
         else if (!strcmp(argv[i], "--wav") && i + 1 < argc) wav = argv[++i];
         else if (!strcmp(argv[i], "--game") && i + 1 < argc) game = argv[++i];
         else if (!strcmp(argv[i], "--data") && i + 1 < argc) data = argv[++i];

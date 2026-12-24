@@ -60,7 +60,7 @@ from your copy.
 
 **Shift**, **Ctrl**, **Alt** or the arrow on its side works a flipper. Hold **Down** and let go for the
 plunger. **Space** nudges the table up, **Z** and **/** to the sides. **P** pauses, **Page Up** and
-**Page Down** look around the table, **Esc** twice ends the game. In the menus: the arrows and **Enter**.
+**Page Down** look around the table, **Enter** hides or shows the dot display, **Esc** twice ends the game. In the menus: the arrows and **Enter**.
 `data\XPIN\USER.TXT` has the game's own settings for the ball, the nudge and the volumes.
 
 ## Status
