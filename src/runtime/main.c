@@ -15,16 +15,18 @@
  *
  *   xpinball [--game DIR] [--data DIR] [--args A] [--headless]
  *          [--seconds S] [--watchdog S] [--shot S FILE]... [--keys "S:key,..."]
- *          [--mailbox FILE] [--log] [--mute] [--wav FILE] [--watch FILE] [--auto] [--games N]
- *          [--scale MODE] [--look natural|vivid] [--fullscreen] [--windowed] [--classic] [--gdi] [--no-pad]
+ *          [--mailbox FILE] [--log] [--mute] [--wav FILE] [--watch FILE] [--auto] [--games N] [--seed N] [--fast] [--replay FILE]
+ *          [--scale MODE] [--look natural|vivid] [--fullscreen] [--windowed] [--classic] [--whole-table] [--gdi] [--no-pad]
  *
  * --keys presses a key (or does what a line of the mailbox does, "40:peek 436B24 1") at S seconds: enter
  * space esc up down left right ctrl alt shift rshift tab f1..f10, 0..9, a..z; key+S holds it S seconds, +key
  * presses it and leaves it down, -key lets it up. --watchdog ends the process S seconds after its start,
- * whatever the game is doing.
+ * whatever the game is doing. --fast runs on a clock of its own as fast as the machine can, headless and
+ * silent: the same options (and --seed, for --auto's dice) give the same run, to the last ball's position.
  */
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <mmsystem.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -58,19 +60,45 @@ static double now_s(void);
 /* The picture, taken on the game's thread at each retrace: a page that is done. Read from another
  * thread at any time (dos32_frame), a mode X page is seen while its planes are being swapped. */
 #define PIC_W 400
-#define PIC_H 600
+#define PIC_H 1100
 static void watch(void);
 static void play(void);
+static void replay(void);
+static const char* replaying;
+static void script_step(void);
 static CRITICAL_SECTION pic_lock;
 static uint32_t pic[PIC_W * PIC_H];
 static int pic_w = 320, pic_h = 200, pic_ok;
+
+/* The whole table, a setting that is off by default. The game composes all 1,000 lines of a table in its own
+ * memory and copies to the VGA the 336 around the ball; this shows that memory, with the dot display under it
+ * as it is on the screen. It only reads: nothing the game does can depend on it. */
+#define TABLE_H 995                   /* the last line its view reaches */
+static int whole;
+static int whole_table(uint32_t* out, int* h) {
+    uint32_t pal[256], img = *(uint32_t*)dos32_mem(0x438834);
+    int dots = *(int32_t*)dos32_mem(0x4348A0);
+    if (!*(int32_t*)dos32_mem(0x438D5C) || !img) return 0;      /* no table is up */
+    const uint8_t* p = dos32_mem(img);
+    dos32_palette(pal);
+    if (dots < 0 || dots > 64) dots = 64;
+    memmove(out + TABLE_H * 320, out + (400 - dots) * 320, (size_t)dots * 320 * 4);
+    for (int i = 0; i < TABLE_H * 320; i++) out[i] = pal[p[i]];
+    *h = TABLE_H + dots;
+    return 1;
+}
 static void take_picture(void) {
     int w, h;
     EnterCriticalSection(&pic_lock);
-    if (dos32_frame(pic, PIC_W, PIC_H, &w, &h)) { pic_w = w; pic_h = h; pic_ok = 1; }
+    if (dos32_frame(pic, PIC_W, PIC_H, &w, &h)) {
+        if (whole && w == 320 && h == 400) whole_table(pic, &h);
+        pic_w = w; pic_h = h; pic_ok = 1;
+    }
     LeaveCriticalSection(&pic_lock);
+    if (replaying) replay();
     watch();
     play();
+    if (dos32_virtual_clock) script_step();
 }
 
 
@@ -124,6 +152,7 @@ static void write_bmp(const char* path) {
 static LARGE_INTEGER qpf, qp0;
 static double now_s(void) {
     LARGE_INTEGER t;
+    if (dos32_virtual_clock) return dos32_time();
     QueryPerformanceCounter(&t);
     return (double)(t.QuadPart - qp0.QuadPart) / qpf.QuadPart;
 }
@@ -140,6 +169,8 @@ static char mailbox[MAX_PATH];
 static double work_ms, busy_since;
 void xp_wait(void (*lifted)(void)) {
     double t = now_s();
+    if (dos32_virtual_clock)               /* --fast: straight to the retrace, or the tick that stands for it */
+        while (!(recomp_in8(0x3DA) & 8) && !*dos32_mem(0x434E68)) dos32_advance(5e-5);
     lifted();
     if (busy_since) busy_since += now_s() - t;
 }
@@ -147,6 +178,7 @@ void xp_event(void (*lifted)(void)) {
     if (busy_since) work_ms += (now_s() - busy_since) * 1000;
     lifted();
     busy_since = g_eax ? now_s() : 0;
+    if (!g_eax && dos32_virtual_clock) dos32_advance(5e-5);
 }
 
 /* --watch FILE: a line per retrace while a table is up: seconds, the last frame's work in ms, the table's row at the top of the screen,
@@ -163,17 +195,48 @@ static void watch(void) {
     fputc('\n', watching);
 }
 
+/* --replay FILE: a --watch file played back. Each retrace the first ball is put where that file has it, ball by
+ * ball of the game, so what a run on another clock did to the table's rules can be had again (the scores in this
+ * run's own --watch say whether it was). */
+static const char* replaying;
+static void replay(void) {
+    static struct { int n; int32_t v[4]; } *r;
+    static int count, at, was;
+    if (!r) {
+        char line[512];
+        FILE* f = fopen(replaying, "r");
+        if (!f || !(r = calloc(1 << 20, sizeof *r))) { printf("[replay] no %s\n", replaying); ExitProcess(3); }
+        while (count < 1 << 20 && fgets(line, sizeof line, f)) {
+            r[count].n = sscanf(line, "%*f %*f %*d %*d %*d %*d %x %x %x %x", &r[count].v[0], &r[count].v[1], &r[count].v[2], &r[count].v[3]) == 4;
+            count++;
+        }
+        fclose(f);
+    }
+    uint32_t b = G32(0x435F1C);
+    int n = b && G32(b + 0xCC) && !G32(0x4348D8);
+    if (n && !was) {                       /* the k-th ball: to where the file's k-th begins */
+        static int k;
+        k++; at = 0;
+        for (int i = 0; at < count && !(r[at].n && !(at && r[at - 1].n) && ++i == k); ) at++;
+        printf("[replay] %.2fs a ball, line %d of %d\n", now_s(), at + 1, count);
+    } else if (at < count) at++;
+    was = n;
+    if (n && at < count && r[at].n) memcpy(dos32_mem(b), r[at].v, 16);
+}
+
 /* --auto: a player that watches the ball. It holds Down when a ball lies still in the plunger's lane,
  * works a flipper (Shift, left or right) when a ball comes down on the outer part of its blade,
  * types ACE at the end of a game, and begins another; --games N leaves by the menu's Quit after N.
  * Flippers: 0x436124 (their count at 0x436128), 218h bytes each: side at +8, how far up at +0Ch,
  * the rectangle last drawn at +1Ch. Balls: x and y in 16.16 table pixels. */
 static int autoplay;    /* -1, or the number of games */
+static uint32_t seed = 1;
+static double dice(void) { seed = seed * 1103515245u + 12345u; return (seed >> 16 & 0x7FFF) / 32768.0; }
 static void play(void) {
     enum { MAXF = 8 };
     static struct { int x0, y0, x1, y1, side, known; } f[MAXF];
     static uint32_t table;
-    static double up[2], plunge, rest;
+    static double up[2], plunge, rest, hold;
     static const int key[2] = { 0x2A, 0x36 };
     double t = now_s();
     int n = G32(0x436128), want[2] = { 0, 0 }, waiting = 0;
@@ -214,21 +277,22 @@ static void play(void) {
             if (y + vy / 65536.0 * 4 > top && y < f[i].y1 + 8) want[f[i].side] = 1;
         }
     }
-    static double empty_at;
+    static double empty_at = 1e9;               /* until the first ball */
     if (G32(G32(0x435F1C) + 0xCC) || G32(0x436B24) >= G32(0x4348C4)) empty_at = t;
     else if (t > empty_at + 40) {                  /* the next ball should be here by now */
         printf("[auto] %.1fs no ball for 40 s\n", t);
         FILE* d = fopen("stuck.bin", "wb");                         /* 0x400000 up to the end of the heap */
         if (d) { fwrite(dos32_mem(0x400000), 1, 0xF00000, d); fclose(d); }
         empty_at = 1e9;
+        if (dos32_virtual_clock) dos32_quit = 1;
     }
     for (int s = 0; s < 2; s++) {
-        if (want[s] && !up[s] ) { dos32_key(key[s], 1); up[s] = t; }
+        if (want[s] && !up[s] && (replaying || dice() < 0.8)) { dos32_key(key[s], 1); up[s] = t; }
         else if (up[s] && t > up[s] + 0.2) { dos32_key(key[s], 0); if (t > up[s] + 0.3) up[s] = 0; }
     }
-    if (plunge) { if (t > plunge + 0.6 + (int)(plunge * 10) % 10 * 0.07) { dos32_key(0xE050, 0); plunge = 0; rest = t + 2; } }
+    if (plunge) { if (t > plunge + hold) { dos32_key(0xE050, 0); plunge = 0; rest = t + 2; } }
     else if (!waiting) rest = t;
-    else if (t > rest + 1.0) { dos32_key(0xE050, 1); plunge = t; printf("[auto] %.1fs plunger\n", t); }
+    else if (t > rest + 1.0) { dos32_key(0xE050, 1); plunge = t; hold = 0.6 + dice() * 0.7; printf("[auto] %.1fs plunger\n", t); }
 }
 /* A line that is not a key. 0 when it is one. */
 static int command(const char* line, double t) {
@@ -360,6 +424,7 @@ static int xp_frame(present_frame* f) {
     memset(f, 0, sizeof *f);
     f->px = shown; f->w = w; f->h = h; f->bpp = 32;
     f->aspect_w = 4; f->aspect_h = 3;    /* 320x400: the monitor shows it as a full screen */
+    if (h > 600) { f->aspect_w = 1600; f->aspect_h = 3 * h; }   /* the whole table, its pixels the same shape */
     return 1;
 }
 
@@ -371,6 +436,11 @@ static int xp_frame(present_frame* f) {
     "lt = LEFTARROW\r\nlb = LEFTARROW\r\nrt = RIGHTARROW\r\nrb = RIGHTARROW\r\n" \
     "a = ENTER\r\nx = Z\r\ny = SPACE\r\nb = /\r\nstart = P\r\nback = ESCAPE\r\n"
 
+/* F10's item, kept in xpinball.ini. */
+enum { ID_WHOLE = 100 };
+static void xp_menu(void* m) { AppendMenuA(m, MF_STRING | (whole ? MF_CHECKED : 0), ID_WHOLE, "Whole table (no scrolling)"); }
+static void xp_command(int id) { if (id == ID_WHOLE) present_ini_set_int("display", "whole_table", whole = !whole); }
+
 present_hooks present_title = {
     .name = "Extreme Pinball",
     .ini = "xpinball.ini",
@@ -378,6 +448,8 @@ present_hooks present_title = {
     .frame = xp_frame,
     .key = dos32_key,
     .mute = xp_mute,
+    .menu = xp_menu,
+    .command = xp_command,
 };
 
 /* SOUNDCRD.INF, the file the CD's SETUP.EXE writes: the driver's first 24 bytes, and its name. The
@@ -445,6 +517,7 @@ int main(int argc, char** argv) {
     setvbuf(stdout, NULL, _IONBF, 0);
     setvbuf(stderr, NULL, _IONBF, 0);   /* the presenter's lines, in order, in a redirected log */
     present_load_settings();             /* xpinball.ini; the options below override it */
+    whole = present_ini_int("display", "whole_table", 0);
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--headless")) headless = 1;
         else if (!strcmp(argv[i], "--classic")) {      /* the monitor's plain pixels, whatever the ini says */
@@ -453,10 +526,14 @@ int main(int argc, char** argv) {
             for (int k = 1; k < 5; k++) present_arg(5, v, &k);
         }
         else if (present_arg(argc, argv, &i)) {}   /* --scale, --fullscreen, --gdi... */
+        else if (!strcmp(argv[i], "--whole-table")) whole = 1;
         else if (!strcmp(argv[i], "--log")) cfg.log = 1;
         else if (!strcmp(argv[i], "--mute")) mute = 1;
         else if (!strcmp(argv[i], "--auto")) autoplay = -1;
         else if (!strcmp(argv[i], "--games") && i + 1 < argc) autoplay = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--seed") && i + 1 < argc) seed = (uint32_t)atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--replay") && i + 1 < argc) replaying = argv[++i];
+        else if (!strcmp(argv[i], "--fast")) dos32_virtual_clock = headless = 1;
         else if (!strcmp(argv[i], "--watch") && i + 1 < argc) {
             watching = fopen(argv[++i], "w");
             if (watching) setvbuf(watching, NULL, _IOFBF, 16 << 20);   /* the disk must not hold up the game */
@@ -474,11 +551,12 @@ int main(int argc, char** argv) {
         else if (!strcmp(argv[i], "--mailbox") && i + 1 < argc) GetFullPathNameA(argv[++i], MAX_PATH, mailbox, NULL);
         else {
             printf("usage: xpinball [--game DIR] [--data DIR] [--headless] [--seconds S] [--watchdog S]\n"
-                   "       [--shot S FILE] [--keys \"S:key,...\"] [--mailbox FILE] [--log] [--mute] [--wav FILE] [--watch FILE] [--auto] [--games N]\n"
-                   "       [--scale MODE] [--look natural|vivid] [--fullscreen] [--windowed] [--classic] [--gdi] [--no-pad]\n");
+                   "       [--shot S FILE] [--keys \"S:key,...\"] [--mailbox FILE] [--log] [--mute] [--wav FILE] [--watch FILE] [--auto] [--games N] [--seed N] [--fast] [--replay FILE]\n"
+                   "       [--scale MODE] [--look natural|vivid] [--fullscreen] [--windowed] [--classic] [--whole-table] [--gdi] [--no-pad]\n");
             return 1;
         }
     }
+    if (classic) whole = 0;
     static char root[MAX_PATH], src[MAX_PATH], from[MAX_PATH + 280], to[MAX_PATH + 280];
     WIN32_FIND_DATAA fd;
     GetFullPathNameA(data, MAX_PATH, root, NULL);
@@ -520,11 +598,13 @@ int main(int argc, char** argv) {
     if (getenv("PCRECOMP_MUTE") && atoi(getenv("PCRECOMP_MUTE"))) mute = 1;
     audio_init(headless || mute);        /* a sound device unless headless or muted */
     sb_init(0x220, 5, 1);
-    audio_pump(wav);                     /* without one, the mix at the clock's pace (and --wav) */
+    if (!dos32_virtual_clock) audio_pump(wav);                     /* without one, the mix at the clock's pace (and --wav) */
 
-    if (mailbox[0] || nkeys || nshots || seconds > 0) CloseHandle(CreateThread(NULL, 0, script_thread, NULL, 0, NULL));
+    if (!dos32_virtual_clock && (mailbox[0] || nkeys || nshots || seconds > 0)) CloseHandle(CreateThread(NULL, 0, script_thread, NULL, 0, NULL));
     HANDLE t = CreateThread(NULL, 256u << 20, game_thread, NULL, STACK_SIZE_PARAM_IS_A_RESERVATION, NULL);
     if (headless) { WaitForSingleObject(t, INFINITE); return (int)exit_code; }
+    timeBeginPeriod(1);                  /* or Windows makes the pad's 2 ms 16 */
+    present_pad_ms = 2;                  /* a flipper must answer at once */
     present_pad_keys(PAD_KEYS);
     present_run();                       /* until the window closes, or the game ends */
     dos32_quit = 1;
