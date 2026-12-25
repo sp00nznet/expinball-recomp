@@ -478,6 +478,12 @@ void xp_entry(void (*lifted)(void)) { real16_boot(xpin, lifted); }
  * at a fixed place (run_lift.py, OVL_BASE), so the loader's second block, the program, is that place. */
 #define OVL(t) (0x500000u + 0x40000u * (t))
 static int ovl_table, ovl_blocks;
+/* The game's own fault, on the disc: a table's variables that should start at 0 hold what was in its linker's
+ * memory, and the table stops the workers (the game's small tasks, numbered from 1) those variables name when it
+ * resets. Medieval Knights has 0A5h in one (0x509EA6): when worker 165 is the one that waits for the end of a ball,
+ * the next ball never comes. So the workers are numbered from where no variable of any table names one: 8 million
+ * of them, weeks of play. --classic numbers them as the game did. */
+#define WORKER_IDS 0x2F600000
 void xp_overlay_load(void (*lifted)(void)) {
     const char* name = (const char*)dos32_mem(g_eax);      /* "TABLE_A.O32" */
     ovl_table = (name[6] & 0xDF) - 'A';
@@ -485,6 +491,7 @@ void xp_overlay_load(void (*lifted)(void)) {
     ovl_blocks = 2;
     printf("[xp] table program %s at %08X\n", name, OVL(ovl_table));
     lifted();
+    if (!classic && G32(0x434E80) < WORKER_IDS) G32(0x434E80) = WORKER_IDS;
 }
 void xp_malloc(void (*lifted)(void)) {
     if (ovl_blocks && --ovl_blocks == 0) { g_eax = OVL(ovl_table); g_esp += 4; return; }
