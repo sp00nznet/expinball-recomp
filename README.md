@@ -14,15 +14,21 @@ the keyboard and the Sound Blaster. The host comes from the
 
 ## What it adds
 
+- **The whole table at once.** A setting (F10, or `whole_table=1` in `xpinball.ini`) shows all of the table
+  with the dot display under it, instead of the view that follows the ball. Best on a big or an upright screen.
+  It is off until you turn it on, and the game plays the same.
 - **A window of its own.** F11 or Alt+Enter is fullscreen, F12 goes through the scalings, F9 is vivid
   color, F10 the settings menu. The picture keeps its 4:3 shape, and what you choose is saved in
   `xpinball.ini`.
 - **An Xbox pad.** The triggers or bumpers work the flippers, the left stick or the d-pad pulls the plunger,
   Y, X and B nudge the table, A chooses in the menus, Start pauses. `controller.ini` beside the program
   changes the buttons.
-- `--classic` starts with plain pixels and natural color, whatever the settings say.
+- **One fault of the original mended**: on Medieval Knights, once in a few hundred balls, the next ball never
+  came ([why](docs/bringup.md#the-ball-that-never-came)).
+- `--classic` starts with plain pixels, natural color and the scrolling view, whatever the settings say, and
+  leaves that fault in.
 
-The game itself is untouched: the same speed, rules and view.
+Otherwise the game is untouched: the same speed, rules and look.
 
 ## Getting Started
 
@@ -68,25 +74,29 @@ Leave with **Quit**: the game writes its high scores then, not when the window i
 
 **Playable from the menu to the high scores.** All four tables were played by a script that watches the ball,
 three balls each to the game over: bumpers, targets, ramps, lamps and the dot display work, the score rises, a
-name goes into the high scores, and a second player gets a turn. Music and effects come from the game's own
+name goes into the high scores, and up to four players take turns. The Options screen works. Music and effects come from the game's own
 Sound Blaster driver. The picture runs at the original's 70 frames a second and scrolls evenly.
 
-Once in more than 200 balls the next ball never came, and the game had to be ended with Esc.
-
-Nobody has tried it on a real screen, with a real pad or by ear yet: every run so far was headless, on Windows
-VMs.
+Nobody has tried it on a real screen, with a real pad or by ear yet: the window and the pad were driven by a
+script, on a Windows VM without a graphics card.
 
 The full table is [docs/STATUS.md](docs/STATUS.md).
 
 ## Screenshots
 
-Real output of the recompiled program, saved from the game's own framebuffer:
+Real output of the recompiled program, saved from the game's own framebuffer. The whole table, a setting:
+
+| | |
+|---|---|
+| ![All of Medieval Knights](docs/screenshots/whole-a.png) | ![All of Monkey Mayhem](docs/screenshots/whole-d.png) |
+
+And as the game was:
 
 | | |
 |---|---|
 | ![The menu](docs/screenshots/menu.png) | ![Rock Fantasy](docs/screenshots/table-b.png) |
 | ![Urban Chaos](docs/screenshots/table-c.png) | ![Monkey Mayhem](docs/screenshots/table-d.png) |
-| ![A name for the high scores](docs/screenshots/high-score.png) | |
+| ![A name for the high scores](docs/screenshots/high-score.png) | ![The Options screen](docs/screenshots/options.png) |
 
 ## Documentation
 

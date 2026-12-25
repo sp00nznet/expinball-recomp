@@ -242,16 +242,21 @@ static void play(void) {
     int n = G32(0x436128), want[2] = { 0, 0 }, waiting = 0;
     if (!autoplay) return;
     /* The game over: a name for the high scores if it asks, and later Down, which begins another. */
-    static const struct { double at; int key; } again[] = { {12,0x1E}, {13,0x2E}, {14,0x12}, {15,0x1C}, {35,0xE050}, {0} },
-        quit[] = { {12,0x1E}, {13,0x2E}, {14,0x12}, {15,0x1C}, {22,0x01}, {23,0x01}, {27,0xE050}, {27.5,0xE050}, {28,0xE050},
-                   {28.5,0xE050}, {29,0xE050}, {29.5,0xE050}, {30,0xE050}, {30.5,0xE050}, {31.5,0x1C}, {0} }, *over = again;
+    static const int name[4] = { 0x1E, 0x2E, 0x12, 0x1C };
+    static const struct { double at; int key; } again[] = { {35,0xE050}, {0} },
+        quit[] = { {22,0x01}, {23,0x01}, {27,0xE050}, {27.5,0xE050}, {28,0xE050}, {28.5,0xE050}, {29,0xE050}, {29.5,0xE050},
+                   {30,0xE050}, {30.5,0xE050}, {31.5,0x1C}, {0} }, *over = again;
     static double over_at; static int typed, games;
+    int players = G32(0x4348C4), i = typed / 2, j = i - 4 * players;    /* each may be asked for a name */
     if (games == autoplay && typed) over = quit;
-    if (G32(0x436B24) < G32(0x4348C4) && over != quit) over_at = t, typed = 0;
-    else if (over[typed / 2].key && t > over_at + over[typed / 2].at + typed % 2 * 0.2) {
-        dos32_key(over[typed / 2].key, !(typed & 1));
-        if (!typed) printf("[auto] %.1fs game over\n", t), games++;
-        typed++;
+    if (G32(0x436B24) < players && over != quit) over_at = t, typed = 0;
+    else {
+        int k = j < 0 ? name[i % 4] : over[j].key;
+        if (k && t > over_at + (j < 0 ? 12 + i / 4 * 7 + i % 4 : over[j].at + (players - 1) * 7) + typed % 2 * 0.2) {
+            if (!typed) printf("[auto] %.1fs game over\n", t), games++;
+            dos32_key(k, !(typed & 1));
+            typed++;
+        }
     }
     if (!G32(0x435F1C)) return;
     if (table != (uint32_t)G32(0x436124)) { table = G32(0x436124); memset(f, 0, sizeof f); }

@@ -46,15 +46,35 @@ nothing else.
 | No lamps, no flippers | The compiled drawing code above |
 | The dot display missing, the table's top in its place | dos32 did not know the VGA's split screen (Line Compare); now it does |
 
+| The next ball never comes (1 ball in several hundred) | The game's own fault, below |
+
 Two of the fixes are in pcrecomp's `runtime/dos32`: real-mode code beside the program (`dos32_on_real_int`),
 and the split screen. The third it needs, a function for code the program wrote (`dos32_code_at`), came with
 Earthworm Jim.
+
+## The ball that never came
+
+The game's small tasks ("workers": a lamp's blinking, a script on the dot display, the wait for the end of a
+ball) are numbered from 1 as they are made. A table keeps the numbers of its own in variables, and stops the
+workers they name when it resets. Some of those variables should start at 0 and do not: `TABLE_A.O32` on the disc
+has leftovers there, bytes of code by the look of them, and one, at 0x509EA6 (the sphere target's), holds
+0A5h. So when Medieval Knights resets after a ball and the worker numbered 165 happens to be the one waiting to
+begin the next ball, the table stops it, and the game stays in its end-of-ball state for good. Playing a recorded
+game back (`--replay`) made it happen every time.
+
+The host now starts the numbers at 2F600000h, above which no table has a leftover for nearly 9 million numbers. The rules,
+the scores and the ball's path are the same without the coincidence. `--classic` numbers them from 1, fault included.
+The other tables have leftovers too (Rock Fantasy also has a 0A5h); Urban Chaos has almost none.
 
 ## Picture and pace
 
 Unchained VGA, 320x400 in 256 colours at 70 Hz. The table is 1,000 lines tall and scrolls in the upper 336
 lines; the 128x32 dot display is the lower 64, drawn at address 0 with the split screen, so it stands still.
 The game moves the view a sixth of the way to where the ball is, once a frame, at most 20 lines.
+
+The game draws the whole table, 320x1000, in memory of its own (the pointer at 0x438834), and copies what
+changed of the visible lines to the VGA. The whole-table view shows that memory, and the dot display from the
+VGA under it. It is one retrace newer than the ordinary picture, whose copy goes out at the next retrace.
 
 ## Addresses
 

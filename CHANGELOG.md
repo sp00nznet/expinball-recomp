@@ -9,3 +9,6 @@
   runs with a mailbox, and a player that watches the ball (`--auto`).
 - `blit.c` runs the drawing code the game compiles for itself.
 - `Setup.cmd` and the launcher's files.
+- The whole table as a view: `--whole-table`, F10's menu, `whole_table` in `xpinball.ini`. Off by default.
+- The ball that never came on Medieval Knights: found in the original's own data, and mended.
+- `--fast`, `--seed` and `--replay`: test runs about 20 times as fast that come out the same every time.
