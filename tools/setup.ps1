@@ -99,7 +99,8 @@ function Have-Toolkit {
   # Test-Path first: Select-String throws on a missing file, whatever -ErrorAction says.
   (Test-Path (Join-Path $Toolkit 'runtime\dos32\dos32.h')) -and (Test-Path (Join-Path $Toolkit 'runtime\dos32\sb.c')) -and
   (Select-String -Quiet -SimpleMatch 'dos32_on_real_int' (Join-Path $Toolkit 'runtime\dos32\dos32.h') -ErrorAction SilentlyContinue) -and
-  (Select-String -Quiet -SimpleMatch 'dos32_code_at' (Join-Path $Toolkit 'runtime\dos32\dos32.h') -ErrorAction SilentlyContinue)
+  (Select-String -Quiet -SimpleMatch 'dos32_code_at' (Join-Path $Toolkit 'runtime\dos32\dos32.h') -ErrorAction SilentlyContinue) -and
+  (Select-String -Quiet -SimpleMatch 'Line Compare' (Join-Path $Toolkit 'runtime\dos32\dos32.c') -ErrorAction SilentlyContinue)   # the split screen: the dot display
 }
 if (-not (Have-Toolkit)) {
   Say "  The pcrecomp toolkit is not beside this folder ($Toolkit)."
