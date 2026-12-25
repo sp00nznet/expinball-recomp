@@ -15,7 +15,7 @@
  *
  *   xpinball [--game DIR] [--data DIR] [--args A] [--headless]
  *          [--seconds S] [--watchdog S] [--shot S FILE]... [--keys "S:key,..."]
- *          [--mailbox FILE] [--log] [--mute] [--wav FILE] [--watch FILE] [--auto]
+ *          [--mailbox FILE] [--log] [--mute] [--wav FILE] [--watch FILE] [--auto] [--games N]
  *          [--scale MODE] [--look natural|vivid] [--fullscreen] [--windowed] [--classic] [--gdi] [--no-pad]
  *
  * --keys presses a key (or does what a line of the mailbox does, "40:peek 436B24 1") at S seconds: enter
@@ -165,10 +165,10 @@ static void watch(void) {
 
 /* --auto: a player that watches the ball. It holds Down when a ball lies still in the plunger's lane,
  * works a flipper (Shift, left or right) when a ball comes down on the outer part of its blade,
- * types ACE at the end of a game, and begins another.
+ * types ACE at the end of a game, and begins another; --games N leaves by the menu's Quit after N.
  * Flippers: 0x436124 (their count at 0x436128), 218h bytes each: side at +8, how far up at +0Ch,
  * the rectangle last drawn at +1Ch. Balls: x and y in 16.16 table pixels. */
-static int autoplay;
+static int autoplay;    /* -1, or the number of games */
 static void play(void) {
     enum { MAXF = 8 };
     static struct { int x0, y0, x1, y1, side, known; } f[MAXF];
@@ -177,18 +177,22 @@ static void play(void) {
     static const int key[2] = { 0x2A, 0x36 };
     double t = now_s();
     int n = G32(0x436128), want[2] = { 0, 0 }, waiting = 0;
-    if (!autoplay || !G32(0x435F1C)) return;
-    if (table != (uint32_t)G32(0x436124)) { table = G32(0x436124); memset(f, 0, sizeof f); }
-    if (!table || n < 1 || n > MAXF) return;
+    if (!autoplay) return;
     /* The game over: a name for the high scores if it asks, and later Down, which begins another. */
-    static const struct { double at; int key; } over[] = { {12,0x1E}, {13,0x2E}, {14,0x12}, {15,0x1C}, {35,0xE050} };
-    static double over_at; static int typed;
-    if (G32(0x436B24) < G32(0x4348C4)) over_at = t, typed = 0;
-    else if (typed / 2 < 5 && t > over_at + over[typed / 2].at + typed % 2 * 0.2) {
+    static const struct { double at; int key; } again[] = { {12,0x1E}, {13,0x2E}, {14,0x12}, {15,0x1C}, {35,0xE050}, {0} },
+        quit[] = { {12,0x1E}, {13,0x2E}, {14,0x12}, {15,0x1C}, {22,0x01}, {23,0x01}, {27,0xE050}, {27.5,0xE050}, {28,0xE050},
+                   {28.5,0xE050}, {29,0xE050}, {29.5,0xE050}, {30,0xE050}, {30.5,0xE050}, {31.5,0x1C}, {0} }, *over = again;
+    static double over_at; static int typed, games;
+    if (games == autoplay && typed) over = quit;
+    if (G32(0x436B24) < G32(0x4348C4) && over != quit) over_at = t, typed = 0;
+    else if (over[typed / 2].key && t > over_at + over[typed / 2].at + typed % 2 * 0.2) {
         dos32_key(over[typed / 2].key, !(typed & 1));
-        if (!typed) printf("[auto] %.1fs game over\n", t);
+        if (!typed) printf("[auto] %.1fs game over\n", t), games++;
         typed++;
     }
+    if (!G32(0x435F1C)) return;
+    if (table != (uint32_t)G32(0x436124)) { table = G32(0x436124); memset(f, 0, sizeof f); }
+    if (!table || n < 1 || n > MAXF) return;
     if (G32(0x4348D8)) return;              /* the game's own demo */
     for (int i = 0; i < n; i++) {
         uint32_t p = table + 0x218 * i;
@@ -222,7 +226,7 @@ static void play(void) {
         if (want[s] && !up[s] ) { dos32_key(key[s], 1); up[s] = t; }
         else if (up[s] && t > up[s] + 0.2) { dos32_key(key[s], 0); if (t > up[s] + 0.3) up[s] = 0; }
     }
-    if (plunge) { if (t > plunge + 1.2) { dos32_key(0xE050, 0); plunge = 0; rest = t + 2; } }
+    if (plunge) { if (t > plunge + 0.6 + (int)(plunge * 10) % 10 * 0.07) { dos32_key(0xE050, 0); plunge = 0; rest = t + 2; } }
     else if (!waiting) rest = t;
     else if (t > rest + 1.0) { dos32_key(0xE050, 1); plunge = t; printf("[auto] %.1fs plunger\n", t); }
 }
@@ -451,7 +455,8 @@ int main(int argc, char** argv) {
         else if (present_arg(argc, argv, &i)) {}   /* --scale, --fullscreen, --gdi... */
         else if (!strcmp(argv[i], "--log")) cfg.log = 1;
         else if (!strcmp(argv[i], "--mute")) mute = 1;
-        else if (!strcmp(argv[i], "--auto")) autoplay = 1;
+        else if (!strcmp(argv[i], "--auto")) autoplay = -1;
+        else if (!strcmp(argv[i], "--games") && i + 1 < argc) autoplay = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--watch") && i + 1 < argc) {
             watching = fopen(argv[++i], "w");
             if (watching) setvbuf(watching, NULL, _IOFBF, 16 << 20);   /* the disk must not hold up the game */
@@ -469,7 +474,7 @@ int main(int argc, char** argv) {
         else if (!strcmp(argv[i], "--mailbox") && i + 1 < argc) GetFullPathNameA(argv[++i], MAX_PATH, mailbox, NULL);
         else {
             printf("usage: xpinball [--game DIR] [--data DIR] [--headless] [--seconds S] [--watchdog S]\n"
-                   "       [--shot S FILE] [--keys \"S:key,...\"] [--mailbox FILE] [--log] [--mute] [--wav FILE] [--watch FILE] [--auto]\n"
+                   "       [--shot S FILE] [--keys \"S:key,...\"] [--mailbox FILE] [--log] [--mute] [--wav FILE] [--watch FILE] [--auto] [--games N]\n"
                    "       [--scale MODE] [--look natural|vivid] [--fullscreen] [--windowed] [--classic] [--gdi] [--no-pad]\n");
             return 1;
         }

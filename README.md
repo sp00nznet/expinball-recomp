@@ -61,6 +61,7 @@ from your copy.
 **Shift**, **Ctrl**, **Alt** or the arrow on its side works a flipper. Hold **Down** and let go for the
 plunger. **Space** nudges the table up, **Z** and **/** to the sides. **P** pauses, **Page Up** and
 **Page Down** look around the table, **Enter** hides or shows the dot display, **Esc** twice ends the game. In the menus: the arrows and **Enter**.
+Leave with **Quit**: the game writes its high scores then, not when the window is closed.
 `data\XPIN\USER.TXT` has the game's own settings for the ball, the nudge and the volumes.
 
 ## Status
@@ -69,6 +70,8 @@ plunger. **Space** nudges the table up, **Z** and **/** to the sides. **P** paus
 three balls each to the game over: bumpers, targets, ramps, lamps and the dot display work, the score rises, a
 name goes into the high scores, and a second player gets a turn. Music and effects come from the game's own
 Sound Blaster driver. The picture runs at the original's 70 frames a second and scrolls evenly.
+
+Once in more than 200 balls the next ball never came, and the game had to be ended with Esc.
 
 Nobody has tried it on a real screen, with a real pad or by ear yet: every run so far was headless, on Windows
 VMs.
