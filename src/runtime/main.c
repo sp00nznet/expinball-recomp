@@ -444,7 +444,7 @@ static int xp_frame(present_frame* f) {
 /* F10's item, kept in xpinball.ini. */
 enum { ID_WHOLE = 100 };
 static void xp_menu(void* m) { AppendMenuA(m, MF_STRING | (whole ? MF_CHECKED : 0), ID_WHOLE, "Whole table (no scrolling)"); }
-static void xp_command(int id) { if (id == ID_WHOLE) present_ini_set_int("display", "whole_table", whole = !whole); }
+static void xp_command(int id) { if (id == ID_WHOLE) present_ini_set_int(present_title.section, "whole_table", whole = !whole); }
 
 present_hooks present_title = {
     .name = "Extreme Pinball",
@@ -534,6 +534,7 @@ int main(int argc, char** argv) {
         if (!strcmp(argv[i], "--headless")) headless = 1;
         else if (!strcmp(argv[i], "--classic")) {      /* the monitor's plain pixels, whatever the ini says */
             classic = 1;
+            present_title.section = "classic";     /* what is changed here is saved there: the player's settings stay */
             char* v[] = { argv[0], "--scale", "nearest", "--look", "natural" };
             for (int k = 1; k < 5; k++) present_arg(5, v, &k);
         }
