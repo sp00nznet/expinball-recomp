@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.1.0] - 2026-12-25
 
 - `tools/unpack.py` lays out the CD, from the disc or an image of it.
 - `MAIN.EXE` and the four table programs lifted with 0 errors; `EXTREME.EXE`, the MASI mixer and its Sound
