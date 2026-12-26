@@ -19,7 +19,7 @@ repository and are excluded by `.gitignore`.
 
 | Path | From | License |
 |---|---|---|
-| `run_lift.py`, `build.cmd`, `src/runtime/main.c`, `src/runtime/blit.c`, `tools/disas.py`, `tools/setup.ps1` | our [Earthworm Jim](https://github.com/sp00nznet/ewj-recomp) recomp | MIT (ours) |
+| `run_lift.py`, `build.cmd`, `src/runtime/main.c`, `src/runtime/blit.c`, `tools/disas.py`, `tools/setup.ps1` | pcrecomp's other DOS recomps | MIT (ours) |
 | `tools/lift16bit.py` | our [Epic Pinball](https://github.com/sp00nznet/epicpinball) recomp | MIT (ours) |
 | the DOS/4GW host, the lifters, the Sound Blaster, the presenter (not vendored; built from a checkout beside this one) | [pcrecomp](https://github.com/sp00nznet/pcrecomp) | MIT (ours) |
 | the FM chip, inside pcrecomp | [ymfm](https://github.com/aaronsgiles/ymfm), Aaron Giles | BSD-3-Clause |

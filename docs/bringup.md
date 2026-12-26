@@ -49,8 +49,8 @@ nothing else.
 | The next ball never comes (1 ball in several hundred) | The game's own fault, below |
 
 Two of the fixes are in pcrecomp's `runtime/dos32`: real-mode code beside the program (`dos32_on_real_int`),
-and the split screen. The third it needs, a function for code the program wrote (`dos32_code_at`), came with
-Earthworm Jim.
+and the split screen. The third it needs, a function for code the program wrote (`dos32_code_at`), was there
+already.
 
 ## The ball that never came
 

@@ -6,9 +6,9 @@ a host of their own. No emulator, no DOSBox.
 
 Built on the [pcrecomp](https://github.com/sp00nznet/pcrecomp) toolchain: its LE front end and its 16-bit
 lifter translate the programs, and its DOS/4GW host (`runtime/dos32`) answers DOS, DPMI, the VGA, the timer,
-the keyboard and the Sound Blaster. The host comes from the
-[Earthworm Jim](https://github.com/sp00nznet/ewj-recomp) recomp, the 16-bit lift driver from
-[Epic Pinball](https://github.com/sp00nznet/epicpinball)'s, whose sound system this game shares.
+the keyboard and the Sound Blaster. The host grew out of
+pcrecomp's other DOS recomps, the 16-bit lift driver comes from
+[Epic Pinball](https://github.com/sp00nznet/epicpinball), whose sound system this game shares.
 
 ![A ball in play on Medieval Knights](docs/screenshots/table-a.png)
 
@@ -77,7 +77,7 @@ three balls each to the game over: bumpers, targets, ramps, lamps and the dot di
 name goes into the high scores, and up to four players take turns. The Options screen works. Music and effects come from the game's own
 Sound Blaster driver. The picture runs at the original's 70 frames a second and scrolls evenly.
 
-Nobody has tried it on a real screen, with a real pad or by ear yet: the window and the pad were driven by a
+Nobody has played it by hand yet, nor tried it on a real screen, with a real pad or by ear: the window and the pad were driven by a
 script, on a Windows VM without a graphics card.
 
 The full table is [docs/STATUS.md](docs/STATUS.md).
