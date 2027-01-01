@@ -1,5 +1,10 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+- `build.cmd`, which Setup runs, takes a pcrecomp path with a space in it.
+
 ## [0.1.0] - 2026-12-25
 
 - `tools/unpack.py` lays out the CD, from the disc or an image of it.
